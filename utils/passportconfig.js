@@ -26,7 +26,16 @@ async function initializePassport(passport, getUserByEmail, getUserById)
     passport.use(new localStrategy({usernameField: 'email', passwordField: 'password'}, authentificateUser));
     passport.serializeUser((user, done)=> done(null, user.PersonID));
     passport.deserializeUser(async(id, done)=>{
-        done(null,  await getUserById(id));
+        try{
+            let user = await getUserById(id);
+            if(!user)
+            {
+                return done(new Error("User not found!"), null);
+            }
+            done(null, user);
+        }catch(Err){
+            done(Err, null);
+        }
     })
 }
 const checkAuthenticated = (req, res, next)=>{
@@ -37,5 +46,11 @@ const checkNotAuthenticated = (req, res, next)=>{
     if(req.isAuthenticated()) {return res.redirect('/users')};
     return next();
 }
-
-module.exports = {initializePassport, checkAuthenticated, checkNotAuthenticated};
+const isItAdmin = (req, res, next)=>{
+    if(req.isAuthenticated() && req.user.role === 'admin') return next();
+    else{
+        req.flash('error', 'You are not allowed there!');
+        return res.redirect('/users');
+    }
+}
+module.exports = {initializePassport, checkAuthenticated, checkNotAuthenticated, isItAdmin};

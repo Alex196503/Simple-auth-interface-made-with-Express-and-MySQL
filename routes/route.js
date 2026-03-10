@@ -10,7 +10,7 @@ const passport = require('passport');
 const flash = require('express-flash');
 const methodOverride = require('method-override');
 const session = require('express-session');
-const {checkAuthenticated} = require('../utils/passportconfig');
+const {checkAuthenticated, isItAdmin} = require('../utils/passportconfig');
 const {checkNotAuthenticated } = require('../utils/passportconfig');
 router.use(session({
     secret:process.env.ACCESS_SECRET,
@@ -66,7 +66,6 @@ router.get('/:id', checkAuthenticated,  (req, res, next)=>{
     pool.query((query), [Id], (err, data)=>{
         if(err) return next(err);
         if(!data || data.length === 0) return res.status(404).json({message: 'User does not exist in the database!'});
-        console.log(data);
         return res.status(200).json(data);
     })
 })
@@ -81,9 +80,7 @@ router.post('/register', checkNotAuthenticated, async(req, res, next)=>{
         let genSalt = await bcrypt.genSalt(10);
         let hashedPassword = await bcrypt.hash(req.body.password, genSalt);
         let query = `INSERT INTO persons (email, password, name) VALUES (?, ?, ?)`;
-        let values = [req.body.email, hashedPassword, req.body.name|| null];
-        console.log(hashedPassword);
-        
+        let values = [req.body.email, hashedPassword, req.body.name|| null];        
         pool.query((query), values, (err, data)=>{
             if(err) return next(err);
             return res.redirect('/users/login?success=true');
@@ -99,16 +96,32 @@ router.post('/login', checkNotAuthenticated, passport.authenticate('local', {
 }));
 
 router.get('/', checkAuthenticated, (req, res)=>{
-    res.render('index.ejs', {name: req.user.name});
+    res.render('index.ejs', {name: req.user.name, user:req.user, messages: req.flash()});
 })
-
-router.patch('/:id', checkAuthenticated, (req, res, next)=>{
-    let Id = Number(req.params.id);
+/* Update functionality for admin user */
+router.get('/update/:id', checkAuthenticated, isItAdmin, async(req, res)=>{
+    try{
+        const userToUpdate = await getUserById(req.params.id);
+        if(!userToUpdate) return res.status(404).json({message: 'User not found!'});
+        res.render('update.ejs', {user: userToUpdate});
+    }catch(err)
+    {
+        return res.status(500).json({message: 'Error fetching user!'});
+    }
+})
+router.patch('/update/:id', checkAuthenticated, isItAdmin, (req, res, next)=>{
+    let Id = parseInt(req.params.id);
+    if(isNaN(Id))
+    {
+        return res.status(400).json({message: 'Invalid Id User provided!'});
+    }
     let keys = [];
     let values = [];
     Object.entries(req.body).forEach(([cheie, valoare])=>{
+        if(valoare && valoare.trim() !== ""){
         keys.push(`${cheie} = ? `);
         values.push(valoare);
+        }
     })
     if(keys.length === 0)
     {
@@ -119,8 +132,8 @@ router.patch('/:id', checkAuthenticated, (req, res, next)=>{
     pool.query(query, values, (err, data)=>{
         if(err) return next(err);
         if(!data || data.length === 0) return res.status(404).json({message: 'User does not exist in the database!'});
-        console.log(data);
-        return res.status(200).json({message: 'User updated!'});
+        req.flash('success', 'User updated succesfully!');
+        return res.redirect('/users');
     })
 })
 router.delete('/logout', (req, res, next)=>{
@@ -129,17 +142,51 @@ router.delete('/logout', (req, res, next)=>{
         return res.redirect('/users/login');
     })
 })
-router.delete('/:id', checkAuthenticated, (req, res, next)=>{
-    let Id = Number(req.params.id);
-    let query = 'DELETE FROM persons WHERE PersonID = ?';
-    pool.query((query), [Id], (err, data)=>{
-        if(err) return next(err);  
-        if(data.affectedRows === 0) return res.status(404).json({message: 'User not found!'});
-        return res.status(200).json({message: 'User deleted successfully!', data: data});
-    })
+/* DELETE FUNCTIONALITY for admin user */
+
+router.get('/delete/:id', checkAuthenticated, isItAdmin, async(req, res)=>{
+    let id = Number(req.params.id);
+    try{
+        let usertoBeDeleted = await getUserById(id);
+        if(!usertoBeDeleted)
+        {
+            req.flash('error', 'User not found!');
+            return res.redirect('/users');
+        }
+        res.render('delete.ejs', {user: usertoBeDeleted});
+    }catch(error)
+    {
+        return res.status(500).json({message: 'Error fetching user!'});
+    }
 })
+router.delete('/delete/:id', checkAuthenticated, isItAdmin, async(req, res, next)=>{
+    let id = Number(req.params.id);
+    try{
+        let user = await getUserById(id);
+        if(!user)
+        {
+            req.flash('error', 'User not found!');
+            return res.redirect('/users');
+        }
+        if(user.role === 'admin')
+        {
+            req.flash('error', 'You cannot delete the admin!');
+            return res.redirect('/users');
+        }
+        let query = 'DELETE FROM persons WHERE PersonID = ?';
+        pool.query(query, [id], (err, data)=>{
+            if(err) return next(err);
+            req.flash('success', 'User deleted succesfully!');
+            return res.redirect('/users');
+        })
+    }catch(error)
+    {
+        return res.status(500).json({message: 'Error fetching user!'});
+    }
+})
+
 /* SMALL paginated API */
-router.get('/:limit/:page', checkAuthenticated, (req, res, next)=>{
+router.get('/:limit/:page', checkNotAuthenticated, (req, res, next)=>{
     let limit = Number(req.params.limit);
     let page = Number(req.params.page);
     if (isNaN(limit) || isNaN(page) || limit <= 0 || page <= 0) {

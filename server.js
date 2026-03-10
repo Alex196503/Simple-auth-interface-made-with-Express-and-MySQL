@@ -8,6 +8,8 @@ const path = require('path');
 const port = 8000;
 const router= require('./routes/route');
 const app = express();
+const methodOverride = require('method-override');
+app.use(methodOverride('_method'));
 app.use(express.urlencoded({extended: true}));
 app.use(express.json());
 app.set('view engine', 'ejs');
