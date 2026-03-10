@@ -10,7 +10,7 @@ const passport = require('passport');
 const flash = require('express-flash');
 const methodOverride = require('method-override');
 const session = require('express-session');
-const {checkAuthenticated, isItAdmin} = require('../utils/passportconfig');
+const {checkAuthenticated, isItAdmin, findUserMiddleware} = require('../utils/passportconfig');
 const {checkNotAuthenticated } = require('../utils/passportconfig');
 router.use(session({
     secret:process.env.ACCESS_SECRET,
@@ -186,20 +186,30 @@ router.delete('/delete/:id', checkAuthenticated, isItAdmin, async(req, res, next
 })
 
 /* SMALL paginated API */
-router.get('/:limit/:page', checkNotAuthenticated, (req, res, next)=>{
+router.get('/:limit/:page', checkAuthenticated, (req, res, next)=>{
     let limit = Number(req.params.limit);
     let page = Number(req.params.page);
-    if (isNaN(limit) || isNaN(page) || limit <= 0 || page <= 0) {
-        return res.status(400).json({ 
-            message: 'You must enter valid positive numbers for limit and page!' 
-        });
+    let totalPages = null;
+    if(isNaN(limit) || isNaN(page) || limit <=0 || page <=0)
+    {
+        req.flash('error', 'Invalid parameters!');
+        return res.redirect('/users');
     }
-    let offset = (page - 1 ) * limit;
-    let query = 'SELECT name, email FROM persons LIMIT ? OFFSET ?'
-    pool.query((query), [limit, offset], (err, data)=>{
+    let offset = (page - 1) * limit;
+    let query = "SELECT COUNT(*) AS users FROM persons";
+    let queryData = "SELECT name, email FROM persons LIMIT ? OFFSET ?";
+    pool.query(query, (err, data)=>{
         if(err) return next(err);
-        if(data.affectedRows === 0 ) return res.status(404).json({message: 'Could not fetch data!', page:page});
-        return res.status(200).json({data:data, limit: limit, currentPage: page, count:data.length});
+        totalPages = Math.ceil(data[0].users / limit);
+        pool.query(queryData, [limit, offset], (err, data)=>{
+            if(err) return next(err);
+            return res.render('users.ejs',{
+                totalPages: totalPages,
+                users: data,
+                limit: limit,
+                page: page
+            })
+        })
     })
 })
 module.exports = router;

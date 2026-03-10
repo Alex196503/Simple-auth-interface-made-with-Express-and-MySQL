@@ -6,7 +6,7 @@ async function initializePassport(passport, getUserByEmail, getUserById)
     const authentificateUser = async (email, password, done) =>{
         
         const user = await getUserByEmail(email);
-        if(user === null)
+        if(!user)
         {
             return done(null, false, {message: 'No user with that email!'});
         }
